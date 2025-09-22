@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WebSocket SSH Terminal</title>
+    <style>
+        body {
+            font-family: monospace;
+            background-color: #000;
+            color: #fff;
+            margin: 0;
+            padding: 20px;
+        }
+        #terminal {
+            background-color: #000;
+            border: 1px solid #333;
+            padding: 10px;
+            height: 400px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+        }
+        #input {
+            width: 100%;
+            background-color: #000;
+            color: #fff;
+            border: 1px solid #333;
+            padding: 5px;
+            font-family: monospace;
+        }
+        #input:focus {
+            outline: none;
+        }
+    </style>
+</head>
+<body>
+    <h1>WebSocket SSH Terminal</h1>
+    <div id="terminal"></div>
+    <input type="text" id="input" placeholder="Type command and press Enter" autocomplete="off">
+
+    <script>
+        const terminal = document.getElementById('terminal');
+        const input = document.getElementById('input');
+
+        // Replace with your VPS IP or domain
+        const wsUrl = 'ws://localhost:8080';
+
+        const ws = new WebSocket(wsUrl);
+
+        ws.onopen = function(event) {
+            terminal.textContent += 'Connected to WebSocket SSH\n';
+            input.focus();
+        };
+
+        ws.onmessage = function(event) {
+            terminal.textContent += event.data;
+            terminal.scrollTop = terminal.scrollHeight;
+        };
+
+        ws.onclose = function(event) {
+            terminal.textContent += '\nConnection closed\n';
+        };
+
+        ws.onerror = function(error) {
+            terminal.textContent += '\nWebSocket error: ' + error + '\n';
+        };
+
+        input.addEventListener('keypress', function(event) {
+            if (event.key === 'Enter') {
+                const command = input.value + '\n';
+                ws.send(command);
+                terminal.textContent += '> ' + input.value + '\n';
+                input.value = '';
+            }
+        });
+
+        // Prevent default behavior for some keys
+        input.addEventListener('keydown', function(event) {
+            if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                event.preventDefault();
+            }
+        });
+    </script>
+</body>
+</html>
