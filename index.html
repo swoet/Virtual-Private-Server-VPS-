@@ -3,82 +3,470 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>WebSocket SSH Terminal</title>
+    <title>Secure WebSocket SSH Terminal</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" />
     <style>
-        body {
-            font-family: monospace;
-            background-color: #000;
-            color: #fff;
+        * {
             margin: 0;
-            padding: 20px;
+            padding: 0;
+            box-sizing: border-box;
         }
-        #terminal {
-            background-color: #000;
-            border: 1px solid #333;
-            padding: 10px;
-            height: 400px;
-            overflow-y: auto;
-            white-space: pre-wrap;
-        }
-        #input {
-            width: 100%;
-            background-color: #000;
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
             color: #fff;
-            border: 1px solid #333;
-            padding: 5px;
-            font-family: monospace;
+            height: 100vh;
+            overflow: hidden;
         }
-        #input:focus {
+
+        .header {
+            background: rgba(0, 0, 0, 0.2);
+            padding: 1rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .header h1 {
+            font-size: 1.5rem;
+            font-weight: 300;
+        }
+
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .status-indicator {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #ff4444;
+            transition: background 0.3s;
+        }
+
+        .status-indicator.connected {
+            background: #44ff44;
+        }
+
+        .auth-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+
+        .auth-form {
+            background: #2c3e50;
+            padding: 2rem;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+            min-width: 300px;
+        }
+
+        .auth-form h2 {
+            margin-bottom: 1rem;
+            text-align: center;
+        }
+
+        .form-group {
+            margin-bottom: 1rem;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 500;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 0.75rem;
+            border: 1px solid #34495e;
+            border-radius: 5px;
+            background: #34495e;
+            color: #fff;
+            font-size: 1rem;
+        }
+
+        .form-group input:focus {
             outline: none;
+            border-color: #3498db;
+        }
+
+        .btn {
+            width: 100%;
+            padding: 0.75rem;
+            background: #3498db;
+            color: #fff;
+            border: none;
+            border-radius: 5px;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        .btn:hover {
+            background: #2980b9;
+        }
+
+        .btn:disabled {
+            background: #7f8c8d;
+            cursor: not-allowed;
+        }
+
+        .terminal-container {
+            height: calc(100vh - 80px);
+            padding: 1rem;
+        }
+
+        #terminal {
+            height: 100%;
+            background: #000;
+            border-radius: 5px;
+            overflow: hidden;
+        }
+
+        .error-message {
+            color: #e74c3c;
+            margin-top: 0.5rem;
+            font-size: 0.9rem;
+        }
+
+        .toolbar {
+            display: flex;
+            gap: 0.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .toolbar button {
+            padding: 0.5rem 1rem;
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 3px;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        .toolbar button:hover {
+            background: rgba(255, 255, 255, 0.2);
         }
     </style>
 </head>
 <body>
-    <h1>WebSocket SSH Terminal</h1>
-    <div id="terminal"></div>
-    <input type="text" id="input" placeholder="Type command and press Enter" autocomplete="off">
+    <div class="header">
+        <h1>🔒 Secure SSH Terminal</h1>
+        <div class="status">
+            <div class="status-indicator" id="statusIndicator"></div>
+            <span id="statusText">Disconnected</span>
+        </div>
+    </div>
 
+    <div class="auth-modal" id="authModal">
+        <div class="auth-form">
+            <h2>🔐 Authentication Required</h2>
+            <form id="authForm">
+                <div class="form-group">
+                    <label for="username">Username:</label>
+                    <input type="text" id="username" name="username" required autocomplete="username">
+                </div>
+                <div class="form-group">
+                    <label for="password">Password:</label>
+                    <input type="password" id="password" name="password" required autocomplete="current-password">
+                </div>
+                <button type="submit" class="btn" id="loginBtn">Connect</button>
+                <div class="error-message" id="authError"></div>
+            </form>
+        </div>
+    </div>
+
+    <div class="terminal-container" style="display: none;" id="terminalContainer">
+        <div class="toolbar">
+            <button onclick="clearTerminal()">Clear</button>
+            <button onclick="reconnect()">Reconnect</button>
+            <button onclick="logout()">Logout</button>
+        </div>
+        <div id="terminal"></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xterm-addon-web-links@0.9.0/lib/xterm-addon-web-links.js"></script>
     <script>
-        const terminal = document.getElementById('terminal');
-        const input = document.getElementById('input');
-
-        // Replace with your VPS IP or domain
-        const wsUrl = 'ws://localhost:8080';
-
-        const ws = new WebSocket(wsUrl);
-
-        ws.onopen = function(event) {
-            terminal.textContent += 'Connected to WebSocket SSH\n';
-            input.focus();
-        };
-
-        ws.onmessage = function(event) {
-            terminal.textContent += event.data;
-            terminal.scrollTop = terminal.scrollHeight;
-        };
-
-        ws.onclose = function(event) {
-            terminal.textContent += '\nConnection closed\n';
-        };
-
-        ws.onerror = function(error) {
-            terminal.textContent += '\nWebSocket error: ' + error + '\n';
-        };
-
-        input.addEventListener('keypress', function(event) {
-            if (event.key === 'Enter') {
-                const command = input.value + '\n';
-                ws.send(command);
-                terminal.textContent += '> ' + input.value + '\n';
-                input.value = '';
+        class SecureSSHClient {
+            constructor() {
+                this.ws = null;
+                this.term = null;
+                this.fitAddon = null;
+                this.isAuthenticated = false;
+                this.reconnectAttempts = 0;
+                this.maxReconnectAttempts = 5;
+                this.reconnectDelay = 1000;
+                
+                this.initializeTerminal();
+                this.setupEventListeners();
             }
-        });
 
-        // Prevent default behavior for some keys
-        input.addEventListener('keydown', function(event) {
-            if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-                event.preventDefault();
+            initializeTerminal() {
+                this.term = new Terminal({
+                    cursorBlink: true,
+                    fontSize: 14,
+                    fontFamily: 'Consolas, "Courier New", monospace',
+                    theme: {
+                        background: '#000000',
+                        foreground: '#ffffff',
+                        cursor: '#ffffff',
+                        selection: '#ffffff40'
+                    },
+                    cols: 80,
+                    rows: 24
+                });
+
+                this.fitAddon = new FitAddon.FitAddon();
+                this.term.loadAddon(this.fitAddon);
+                this.term.loadAddon(new WebLinksAddon.WebLinksAddon());
             }
+
+            setupEventListeners() {
+                document.getElementById('authForm').addEventListener('submit', (e) => {
+                    e.preventDefault();
+                    this.authenticate();
+                });
+
+                window.addEventListener('resize', () => {
+                    if (this.fitAddon) {
+                        this.fitAddon.fit();
+                    }
+                });
+
+                // Prevent accidental page refresh
+                window.addEventListener('beforeunload', (e) => {
+                    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                        e.preventDefault();
+                        e.returnValue = '';
+                    }
+                });
+            }
+
+            connect() {
+                const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                const wsUrl = `${protocol}//${window.location.host}`;
+                
+                this.updateStatus('Connecting...', false);
+                
+                try {
+                    this.ws = new WebSocket(wsUrl);
+                    this.setupWebSocketHandlers();
+                } catch (error) {
+                    this.showError('Failed to connect: ' + error.message);
+                    this.updateStatus('Connection failed', false);
+                }
+            }
+
+            setupWebSocketHandlers() {
+                this.ws.onopen = () => {
+                    this.updateStatus('Connected', true);
+                    this.reconnectAttempts = 0;
+                    this.startHeartbeat();
+                };
+
+                this.ws.onmessage = (event) => {
+                    try {
+                        const message = JSON.parse(event.data);
+                        this.handleMessage(message);
+                    } catch (error) {
+                        // Handle raw text data
+                        if (this.term) {
+                            this.term.write(event.data);
+                        }
+                    }
+                };
+
+                this.ws.onclose = (event) => {
+                    this.updateStatus('Disconnected', false);
+                    this.stopHeartbeat();
+                    
+                    if (this.isAuthenticated && this.reconnectAttempts < this.maxReconnectAttempts) {
+                        this.attemptReconnect();
+                    }
+                };
+
+                this.ws.onerror = (error) => {
+                    console.error('WebSocket error:', error);
+                    this.updateStatus('Connection error', false);
+                };
+            }
+
+            handleMessage(message) {
+                switch (message.type) {
+                    case 'auth_success':
+                        this.onAuthSuccess();
+                        break;
+                    case 'auth_failed':
+                        this.showError('Authentication failed. Please check your credentials.');
+                        break;
+                    case 'output':
+                        if (this.term) {
+                            this.term.write(message.data);
+                        }
+                        break;
+                    case 'error':
+                        if (this.term) {
+                            this.term.write(`\r\n\x1b[31mError: ${message.data}\x1b[0m\r\n`);
+                        }
+                        break;
+                    case 'system':
+                        if (this.term) {
+                            this.term.write(`\r\n\x1b[36m${message.message}\x1b[0m`);
+                        }
+                        break;
+                    case 'pong':
+                        // Heartbeat response
+                        break;
+                }
+            }
+
+            authenticate() {
+                const username = document.getElementById('username').value;
+                const password = document.getElementById('password').value;
+                
+                if (!username || !password) {
+                    this.showError('Please enter both username and password.');
+                    return;
+                }
+
+                document.getElementById('loginBtn').disabled = true;
+                document.getElementById('loginBtn').textContent = 'Connecting...';
+                
+                this.connect();
+                
+                // Wait for connection then send auth
+                const checkConnection = setInterval(() => {
+                    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                        clearInterval(checkConnection);
+                        this.sendMessage({
+                            type: 'auth',
+                            username: username,
+                            password: password
+                        });
+                    }
+                }, 100);
+            }
+
+            onAuthSuccess() {
+                this.isAuthenticated = true;
+                document.getElementById('authModal').style.display = 'none';
+                document.getElementById('terminalContainer').style.display = 'block';
+                
+                this.term.open(document.getElementById('terminal'));
+                this.fitAddon.fit();
+                
+                this.term.onData((data) => {
+                    this.sendMessage({
+                        type: 'command',
+                        data: data
+                    });
+                });
+
+                this.term.focus();
+                this.updateStatus('Authenticated', true);
+            }
+
+            sendMessage(message) {
+                if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+                    this.ws.send(JSON.stringify(message));
+                }
+            }
+
+            startHeartbeat() {
+                this.heartbeatInterval = setInterval(() => {
+                    this.sendMessage({ type: 'ping' });
+                }, 30000); // Every 30 seconds
+            }
+
+            stopHeartbeat() {
+                if (this.heartbeatInterval) {
+                    clearInterval(this.heartbeatInterval);
+                }
+            }
+
+            attemptReconnect() {
+                this.reconnectAttempts++;
+                const delay = this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1);
+                
+                this.updateStatus(`Reconnecting... (${this.reconnectAttempts}/${this.maxReconnectAttempts})`, false);
+                
+                setTimeout(() => {
+                    this.connect();
+                }, delay);
+            }
+
+            updateStatus(text, connected) {
+                document.getElementById('statusText').textContent = text;
+                const indicator = document.getElementById('statusIndicator');
+                
+                if (connected) {
+                    indicator.classList.add('connected');
+                } else {
+                    indicator.classList.remove('connected');
+                }
+            }
+
+            showError(message) {
+                document.getElementById('authError').textContent = message;
+                document.getElementById('loginBtn').disabled = false;
+                document.getElementById('loginBtn').textContent = 'Connect';
+            }
+
+            disconnect() {
+                if (this.ws) {
+                    this.ws.close();
+                }
+                this.stopHeartbeat();
+            }
+        }
+
+        // Global functions for toolbar
+        let sshClient;
+
+        function clearTerminal() {
+            if (sshClient && sshClient.term) {
+                sshClient.term.clear();
+            }
+        }
+
+        function reconnect() {
+            if (sshClient) {
+                sshClient.disconnect();
+                sshClient.reconnectAttempts = 0;
+                sshClient.connect();
+            }
+        }
+
+        function logout() {
+            if (sshClient) {
+                sshClient.disconnect();
+                sshClient.isAuthenticated = false;
+                document.getElementById('authModal').style.display = 'flex';
+                document.getElementById('terminalContainer').style.display = 'none';
+                document.getElementById('authForm').reset();
+                document.getElementById('authError').textContent = '';
+            }
+        }
+
+        // Initialize the application
+        document.addEventListener('DOMContentLoaded', () => {
+            sshClient = new SecureSSHClient();
         });
     </script>
 </body>
